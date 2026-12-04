@@ -246,6 +246,28 @@
     }
   }
 
+  function createFallbackMask(width, height, area) {
+    const mask = new Uint8Array(width * height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(area.w);
+    canvas.height = Math.ceil(area.h);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    roundRect(ctx, 0, 0, canvas.width, canvas.height, area.rTop, area.rBottom);
+    ctx.fill();
+
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (insideRound(x + 0.5, y + 0.5, 0, 0, canvas.width, canvas.height, area.rTop, area.rBottom)) {
+          const px = Math.floor(area.x) + x;
+          const py = Math.floor(area.y) + y;
+          if (px >= 0 && px < width && py >= 0 && py < height) mask[py * width + px] = 1;
+        }
+      }
+    }
+    return { canvas, mask };
+  }
+
   function placeGlows() {
     const nw = posterBase.naturalWidth;
     const nh = posterBase.naturalHeight;
@@ -305,7 +327,9 @@
     } else {
       // Secours uniquement si le visuel ne contient pas de zone blanche détectable.
       frame = calibratedFrame(width, height);
-      photoMaskCanvas = null;
+      const fallback = createFallbackMask(width, height, frame);
+      photoMaskCanvas = fallback.canvas;
+      punchPhotoArea(imageData, fallback.mask);
     }
     ctx.putImageData(imageData, 0, 0);
     placeGlows();
