@@ -198,8 +198,12 @@
     photoSlot.style.height = frame.h * scale + "px";
     const topRadius = frame.rTop * scale;
     const bottomRadius = frame.rBottom * scale;
-    photoSlot.style.borderRadius = topRadius + "px " + topRadius + "px " + bottomRadius + "px " + bottomRadius + "px";
-    photoSlot.style.clipPath = "none";
+    const radius = topRadius + "px " + topRadius + "px " + bottomRadius + "px " + bottomRadius + "px";
+    photoSlot.style.borderRadius = radius;
+    // Le même masque géométrique est appliqué à l'aperçu et à l'export.
+    photoSlot.style.overflow = "hidden";
+    photoSlot.style.clipPath = "inset(0 round " + radius + ")";
+    photoSlot.style.contain = "paint";
     if (state.photoReady) applyTransform();
   }
 
@@ -220,30 +224,59 @@
     layoutSlot();
   }
 
-  function clampPan() {
-    const rect = photoSlot.getBoundingClientRect();
-    if (!rect.width || !userPhoto.naturalWidth) return;
-    const base = coverSize(userPhoto.naturalWidth, userPhoto.naturalHeight, rect.width, rect.height);
-    const drawnW = base.w * state.scale;
-    const drawnH = base.h * state.scale;
-    const slack = 0.28 * Math.abs(Math.sin((state.rot * Math.PI) / 180));
-    const maxX = Math.max(0, (drawnW - rect.width) / 2) / rect.width + slack;
-    const maxY = Math.max(0, (drawnH - rect.height) / 2) / rect.height + slack;
-    state.panX = clamp(state.panX, -maxX, maxX);
-    state.panY = clamp(state.panY, -maxY, maxY);
+  // Calcule une taille de photo qui couvre les quatre coins du cadre,
+  // y compris après rotation. Utilisé à l'identique pour l'aperçu et le PNG.
+  function photoGeometry(iw, ih, sw, sh, rotation, userScale) {
+    const base = coverSize(iw, ih, sw, sh);
+    const angle = (rotation * Math.PI) / 180;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const rotatedFit = Math.max(
+      1,
+      (sw * cos + sh * sin) / base.w,
+      (sw * sin + sh * cos) / base.h
+    );
+    const factor = rotatedFit * userScale;
+    return { w: base.w * factor, h: base.h * factor, cos, sin, angle };
+  }
+
+  function clampPan(rect, geometry) {
+    const halfW = geometry.w / 2;
+    const halfH = geometry.h / 2;
+    // Projection du cadre dans le repère de la photo tournée.
+    const needX = (rect.width * geometry.cos + rect.height * geometry.sin) / 2;
+    const needY = (rect.width * geometry.sin + rect.height * geometry.cos) / 2;
+    const limitX = Math.max(0, halfW - needX);
+    const limitY = Math.max(0, halfH - needY);
+
+    // Le déplacement utilisateur est exprimé dans le repère écran.
+    // On le convertit dans le repère tourné pour empêcher tout coin vide.
+    const screenX = state.panX * rect.width;
+    const screenY = state.panY * rect.height;
+    const localX = screenX * Math.cos(geometry.angle) + screenY * Math.sin(geometry.angle);
+    const localY = -screenX * Math.sin(geometry.angle) + screenY * Math.cos(geometry.angle);
+    const safeX = clamp(localX, -limitX, limitX);
+    const safeY = clamp(localY, -limitY, limitY);
+    const safeScreenX = safeX * Math.cos(geometry.angle) - safeY * Math.sin(geometry.angle);
+    const safeScreenY = safeX * Math.sin(geometry.angle) + safeY * Math.cos(geometry.angle);
+    state.panX = safeScreenX / rect.width;
+    state.panY = safeScreenY / rect.height;
   }
 
   function applyTransform() {
     const rect = photoSlot.getBoundingClientRect();
-    if (!rect.width || !userPhoto.naturalWidth) return;
-    clampPan();
-    const base = coverSize(userPhoto.naturalWidth, userPhoto.naturalHeight, rect.width, rect.height);
-    userPhoto.style.width = base.w + "px";
-    userPhoto.style.height = base.h + "px";
+    if (!rect.width || !rect.height || !userPhoto.naturalWidth) return;
+    const geometry = photoGeometry(
+      userPhoto.naturalWidth, userPhoto.naturalHeight,
+      rect.width, rect.height, state.rot, state.scale
+    );
+    clampPan(rect, geometry);
+    userPhoto.style.width = geometry.w + "px";
+    userPhoto.style.height = geometry.h + "px";
     const dx = state.panX * rect.width;
     const dy = state.panY * rect.height;
     userPhoto.style.transform =
-      "translate(-50%, -50%) translate(" + dx + "px, " + dy + "px) rotate(" + state.rot + "deg) scale(" + state.scale + ")";
+      "translate(-50%, -50%) translate(" + dx + "px, " + dy + "px) rotate(" + state.rot + "deg)";
   }
 
   function markAdjusting() {
@@ -448,26 +481,33 @@
     const ctx = out.getContext("2d");
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    // Utiliser l'affiche préparée comme calque de fond : elle contient
-    // déjà la découpe transparente de la zone photo. Dessiner la photo
-    // ensuite évite qu'un calque opaque recouvre le cliché à l'export.
-    ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
-
     const fx = frame.x * exportScale;
     const fy = frame.y * exportScale;
     const fw = frame.w * exportScale;
     const fh = frame.h * exportScale;
     const frTop = frame.rTop * exportScale;
     const frBottom = frame.rBottom * exportScale;
+
+    // Photo d'abord, découpée exactement dans la forme du cadre.
+    // Le calque du badge est ensuite posé au-dessus, comme dans l'aperçu :
+    // bordure, couronne, bannière et textes restent toujours visibles.
     ctx.save();
     roundRect(ctx, fx, fy, fw, fh, frTop, frBottom);
     ctx.clip();
-    const base = coverSize(userPhoto.naturalWidth, userPhoto.naturalHeight, fw, fh);
-    ctx.translate(fx + fw / 2 + state.panX * fw, fy + fh / 2 + state.panY * fh);
+    const geometry = photoGeometry(
+      userPhoto.naturalWidth, userPhoto.naturalHeight,
+      fw, fh, state.rot, state.scale
+    );
+    const dx = state.panX * fw;
+    const dy = state.panY * fh;
+    ctx.translate(fx + fw / 2 + dx, fy + fh / 2 + dy);
     ctx.rotate((state.rot * Math.PI) / 180);
-    ctx.scale(state.scale, state.scale);
-    ctx.drawImage(userPhoto, -base.w / 2, -base.h / 2, base.w, base.h);
+    ctx.drawImage(userPhoto, -geometry.w / 2, -geometry.h / 2, geometry.w, geometry.h);
     ctx.restore();
+
+    // overlayCanvas contient le visuel complet avec une transparence limitée
+    // à l'intérieur de la zone photo : même empilement que le DOM.
+    ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
     return out;
   }
 
