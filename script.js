@@ -131,8 +131,9 @@
       w: 438 * scale,
       h: 650 * scale,
       rTop: 30 * scale,
-      // Bas du cadre sans arrondi : la photo couvre aussi les deux coins inférieurs.
-      rBottom: 0
+      // Les deux coins inférieurs suivent le même arc arrondi que le cadre.
+      // Le même rayon est utilisé dans l'aperçu, le masque transparent et l'export.
+      rBottom: 30 * scale
     };
   }
 
