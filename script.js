@@ -123,9 +123,12 @@
     // notamment en bas et dans les coins, sur l'aperçu comme à l'export.
     const scale = width / 1536;
     return {
-      x: 311 * scale,
+      // La zone est élargie horizontalement autour du même centre :
+      // cela fait déborder la photo jusque dans les deux coins inférieurs
+      // sans déplacer le cadre ni le ruban « J'y serai ».
+      x: 304 * scale,
       y: 580 * scale,
-      w: 424 * scale,
+      w: 438 * scale,
       h: 650 * scale,
       rTop: 30 * scale,
       // Bas du cadre sans arrondi : la photo couvre aussi les deux coins inférieurs.
@@ -412,7 +415,10 @@
   function renderBadge() {
     const nw = posterBase.naturalWidth;
     const nh = posterBase.naturalHeight;
-    const exportScale = 2048 / Math.max(nw, nh);
+    // Ne pas agrandir l'affiche à l'export : sur Safari iOS, les grands
+    // bitmaps surdimensionnés peuvent produire un PNG noir ou vide.
+    // On conserve la résolution native (et on réduit seulement si nécessaire).
+    const exportScale = Math.min(1, 2048 / Math.max(nw, nh));
     const out = document.createElement("canvas");
     out.width = Math.round(nw * exportScale);
     out.height = Math.round(nh * exportScale);
@@ -475,32 +481,38 @@
     setStatus("Préparation du badge…");
     burstAt(downloadBtn);
 
-    window.setTimeout(function () {
+    window.setTimeout(async function () {
       try {
+        // Safari mobile peut déclencher le téléchargement avant la fin du
+        // décodage réel de l'image importée. On attend les deux images.
+        if (posterBase.decode) await posterBase.decode();
+        if (userPhoto.decode) await userPhoto.decode();
+
         const canvas = renderBadge();
-        canvas.toBlob(function (blob) {
-          state.exporting = false;
-          downloadBtn.classList.remove("is-busy");
-          if (!blob) {
-            setStatus("Le badge n'a pas pu être créé. Réessaie.", true);
-            return;
-          }
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = "badge-jy-serai-kds-2026.png";
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-          setStatus("Ton badge est téléchargé · " + canvas.width + "×" + canvas.height + ".");
-        }, "image/png");
+        // Utiliser directement le PNG encodé évite le chemin toBlob(),
+        // qui peut renvoyer un bitmap noir sur certaines versions de Safari iOS.
+        const dataUrl = canvas.toDataURL("image/png");
+        if (!dataUrl || dataUrl === "data:,") {
+          throw new Error("Export canvas vide");
+        }
+
+        const link = document.createElement("a");
+        link.href = dataUrl;
+        link.download = "badge-jy-serai-kds-2026.png";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        state.exporting = false;
+        downloadBtn.classList.remove("is-busy");
+        setStatus("Ton badge est téléchargé · " + canvas.width + "×" + canvas.height + ".");
       } catch (error) {
         state.exporting = false;
         downloadBtn.classList.remove("is-busy");
-        setStatus("Le badge n'a pas pu être créé. Réessaie.", true);
+        console.error("Erreur export badge KDS :", error);
+        setStatus("Le badge n'a pas pu être créé. Recharge la page et réessaie.", true);
       }
-    }, 40);
+    }, 80);
   });
 
   function resizeSparks() {
