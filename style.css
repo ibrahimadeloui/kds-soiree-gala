@@ -134,6 +134,9 @@ body.ready .poster-frame { transform: none; }
 .photo-slot {
   position: absolute;
   overflow: hidden;
+  clip-path: inset(0);
+  contain: paint;
+  isolation: isolate;
   z-index: 2;
   touch-action: auto;
   cursor: default;
@@ -154,7 +157,7 @@ body.ready .poster-frame { transform: none; }
   opacity: 0;
   transform: translate(-50%, -50%);
   transform-origin: center center;
-  transition: transform 0.2s var(--ease-soft);
+  transition: none;
   user-select: none;
   -webkit-user-drag: none;
   pointer-events: none;
