@@ -81,71 +81,97 @@
 
   // Découpe photo : coins supérieurs arrondis et bas en arc,
   // calé sur le bord supérieur du ruban « J'y serai ».
-  function photoAperturePath(ctx, x, y, w, h, rTop) {
+  function roundRect(ctx, x, y, w, h, rTop, rBottom) {
     const rt = Math.min(rTop, w / 2, h / 2);
+    const rb = Math.min(rBottom, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + rt, y);
     ctx.lineTo(x + w - rt, y);
     ctx.arcTo(x + w, y, x + w, y + rt, rt);
-    ctx.lineTo(x + w, y + h * 0.98);
-    ctx.quadraticCurveTo(x + w / 2, y + h * 0.82, x, y + h * 0.98);
+    ctx.lineTo(x + w, y + h - rb);
+    ctx.arcTo(x + w, y + h, x + w - rb, y + h, rb);
+    ctx.lineTo(x + rb, y + h);
+    ctx.arcTo(x, y + h, x, y + h - rb, rb);
     ctx.lineTo(x, y + rt);
     ctx.arcTo(x, y, x + rt, y, rt);
     ctx.closePath();
   }
 
-  function insidePhotoAperture(px, py, area) {
-    const { x, y, w, h, rTop } = area;
-    if (px < x || py < y || px > x + w) return false;
+  function insideRound(px, py, x, y, w, h, rTop, rBottom) {
+    if (px < x || py < y || px > x + w || py > y + h) return false;
     const cx = px - x;
     const cy = py - y;
-    const topRadius = Math.min(rTop, w / 2, h / 2);
-    if (cy < topRadius && cx < topRadius) {
-      const dx = cx - topRadius;
-      const dy = cy - topRadius;
-      if (dx * dx + dy * dy > topRadius * topRadius) return false;
-    } else if (cy < topRadius && cx > w - topRadius) {
-      const dx = cx - (w - topRadius);
-      const dy = cy - topRadius;
-      if (dx * dx + dy * dy > topRadius * topRadius) return false;
+    let radius = 0;
+    let ox = 0;
+    let oy = 0;
+    if (cx < rTop && cy < rTop) {
+      radius = rTop; ox = rTop; oy = rTop;
+    } else if (cx > w - rTop && cy < rTop) {
+      radius = rTop; ox = w - rTop; oy = rTop;
+    } else if (cx > w - rBottom && cy > h - rBottom) {
+      radius = rBottom; ox = w - rBottom; oy = h - rBottom;
+    } else if (cx < rBottom && cy > h - rBottom) {
+      radius = rBottom; ox = rBottom; oy = h - rBottom;
+    } else {
+      return true;
     }
-    // Même courbe que le masque CSS et le tracé d'export.
-    const t = cx / w;
-    const bottom = h * (0.98 - 0.32 * t * (1 - t));
-    return cy <= bottom;
+    const dx = cx - ox;
+    const dy = cy - oy;
+    return dx * dx + dy * dy <= radius * radius;
   }
 
   function calibratedFrame(width, height) {
-    // Revenir aux dimensions du cadre photo du design d'origine.
-    // Seul le bas est ouvert (sans arrondi) pour que la photo atteigne
-    // les deux coins inférieurs, sans agrandir la découpe sur le badge.
+    // Coordonnées recalibrées sur le nouveau visuel KDS Gala.
+    // Géométrie identique au système d'upload historique : cadre arrondi
+    // en haut, bas droit masqué par le ruban du visuel.
     const scale = width / 1536;
     return {
-      // Garder exactement le bord gauche d'origine.
-      // Ajouter 1 px uniquement à droite pour masquer le fin liseré blanc.
       x: 315 * scale,
       y: 584 * scale,
-      w: 417 * scale,
-      h: 700 * scale,
+      w: 416 * scale,
+      h: 642 * scale,
       rTop: 28 * scale,
       rBottom: 0
     };
   }
 
   function punchHole(imageData, width, height, area) {
-    // La zone photo entière doit devenir transparente dans l'affiche.
-    // Ne pas filtrer selon la couleur : un pixel clair ou une bordure résiduelle
-    // ne doit jamais rester au-dessus de la photo importée.
     const data = imageData.data;
-    const x0 = Math.max(0, Math.floor(area.x));
-    const y0 = Math.max(0, Math.floor(area.y));
-    const x1 = Math.min(width - 1, Math.ceil(area.x + area.w));
-    const y1 = Math.min(height - 1, Math.ceil(area.y + area.h));
+    const pad = 2;
+    const x0 = Math.max(0, Math.floor(area.x) - pad);
+    const y0 = Math.max(0, Math.floor(area.y) - pad);
+    const x1 = Math.min(width - 1, Math.ceil(area.x + area.w) + pad);
+    const y1 = Math.min(height - 1, Math.ceil(area.y + area.h) + pad);
 
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        if (!insidePhotoAperture(x + 0.5, y + 0.5, area)) continue;
-        data[(y * width + x) * 4 + 3] = 0;
+        if (!insideRound(x + 0.5, y + 0.5, area.x, area.y, area.w, area.h, area.rTop, area.rBottom)) continue;
+        const i = (y * width + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const paleEdge = min > 145 && max > 230 && max - min < 120;
+        if ((max - min < 60 && min > 198) || paleEdge) data[i + 3] = 0;
+      }
+    }
+
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = (y * width + x) * 4;
+        if (data[i + 3] === 0) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        if (max - min > 70 || min < 190) continue;
+        const left = x > 0 && data[(y * width + (x - 1)) * 4 + 3] === 0;
+        const right = x < width - 1 && data[(y * width + (x + 1)) * 4 + 3] === 0;
+        const up = y > 0 && data[((y - 1) * width + x) * 4 + 3] === 0;
+        const down = y < height - 1 && data[((y + 1) * width + x) * 4 + 3] === 0;
+        if (left || right || up || down) data[i + 3] = 0;
       }
     }
   }
@@ -172,17 +198,8 @@
     photoSlot.style.height = frame.h * scale + "px";
     const topRadius = frame.rTop * scale;
     const bottomRadius = frame.rBottom * scale;
-    photoSlot.style.borderRadius = topRadius + "px " + topRadius + "px 0 0";
-    // Reproduire précisément la courbe du masque Canvas (photoAperturePath).
-    // Des points rapprochés évitent les écarts d'anticrénelage sur les côtés,
-    // notamment la fine bande claire verticale à droite.
-    const bottomCurve = Array.from({ length: 33 }, (_, i) => {
-      const t = 1 - i / 32;
-      const y = 98 - 32 * t * (1 - t);
-      return (t * 100).toFixed(3) + "% " + y.toFixed(3) + "%";
-    });
-    photoSlot.style.clipPath =
-      "polygon(0 0, 100% 0, 100% 98%, " + bottomCurve.join(", ") + ", 0 98%)";
+    photoSlot.style.borderRadius = topRadius + "px " + topRadius + "px " + bottomRadius + "px " + bottomRadius + "px";
+    photoSlot.style.clipPath = "none";
     if (state.photoReady) applyTransform();
   }
 
@@ -440,7 +457,7 @@
     const frTop = frame.rTop * exportScale;
     const frBottom = frame.rBottom * exportScale;
     ctx.save();
-    photoAperturePath(ctx, fx, fy, fw, fh, frTop);
+    roundRect(ctx, fx, fy, fw, fh, frTop, frBottom);
     ctx.clip();
     const base = coverSize(userPhoto.naturalWidth, userPhoto.naturalHeight, fw, fh);
     ctx.translate(fx + fw / 2 + state.panX * fw, fy + fh / 2 + state.panY * fh);
