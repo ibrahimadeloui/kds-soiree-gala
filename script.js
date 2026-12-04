@@ -119,15 +119,16 @@
   }
 
   function calibratedFrame(width, height) {
-    // Zone blanche de la nouvelle affiche IMG_2819.jpeg (1536 × 1536).
+    // Zone photo légèrement élargie pour supprimer les liserés blancs,
+    // notamment en bas et dans les coins, sur l'aperçu comme à l'export.
     const scale = width / 1536;
     return {
-      x: 315 * scale,
-      y: 584 * scale,
-      w: 416 * scale,
-      h: 642 * scale,
-      rTop: 28 * scale,
-      rBottom: 18 * scale
+      x: 311 * scale,
+      y: 580 * scale,
+      w: 424 * scale,
+      h: 650 * scale,
+      rTop: 30 * scale,
+      rBottom: 20 * scale
     };
   }
 
