@@ -448,7 +448,10 @@
     const ctx = out.getContext("2d");
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(posterBase, 0, 0, out.width, out.height);
+    // Utiliser l'affiche préparée comme calque de fond : elle contient
+    // déjà la découpe transparente de la zone photo. Dessiner la photo
+    // ensuite évite qu'un calque opaque recouvre le cliché à l'export.
+    ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
 
     const fx = frame.x * exportScale;
     const fy = frame.y * exportScale;
@@ -465,7 +468,6 @@
     ctx.scale(state.scale, state.scale);
     ctx.drawImage(userPhoto, -base.w / 2, -base.h / 2, base.w, base.h);
     ctx.restore();
-    ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
     return out;
   }
 
