@@ -119,15 +119,15 @@
   }
 
   function calibratedFrame(width, height) {
-    const scale = width / 1024;
-    // Blanc réel du cadre sur affiche.jpg (1024²), coins arrondis compris.
+    // Zone blanche de la nouvelle affiche IMG_2819.jpeg (1536 × 1536).
+    const scale = width / 1536;
     return {
-      x: 226 * scale,
-      y: 376 * scale,
-      w: 308 * scale,
-      h: 464 * scale,
-      rTop: 22 * scale,
-      rBottom: 10 * scale
+      x: 315 * scale,
+      y: 584 * scale,
+      w: 416 * scale,
+      h: 642 * scale,
+      rTop: 28 * scale,
+      rBottom: 18 * scale
     };
   }
 
