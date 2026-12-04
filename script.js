@@ -129,11 +129,14 @@
       x: 304 * scale,
       y: 580 * scale,
       w: 438 * scale,
-      h: 650 * scale,
+      // Prolonger la photo sous la limite actuelle : les deux extrémités
+      // inférieures du cadre restent visibles de part et d'autre du ruban.
+      // Le ruban de l'affiche (overlay z-index 3) masque la partie centrale.
+      h: 700 * scale,
       rTop: 30 * scale,
-      // Les deux coins inférieurs suivent le même arc arrondi que le cadre.
-      // Le même rayon est utilisé dans l'aperçu, le masque transparent et l'export.
-      rBottom: 30 * scale
+      // Courbure inférieure resserrée pour épouser les coins intérieurs
+      // et remplir les petits triangles blancs à gauche et à droite.
+      rBottom: 18 * scale
     };
   }
 
