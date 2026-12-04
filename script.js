@@ -121,9 +121,11 @@
     // les deux coins inférieurs, sans agrandir la découpe sur le badge.
     const scale = width / 1536;
     return {
-      x: 315 * scale,
+      // Débordement technique de 1 px de chaque côté pour supprimer
+      // le liseré clair d'anticrénelage entre la photo et le masque.
+      x: 314 * scale,
       y: 584 * scale,
-      w: 416 * scale,
+      w: 418 * scale,
       h: 700 * scale,
       rTop: 28 * scale,
       rBottom: 0
