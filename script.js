@@ -128,7 +128,8 @@
       w: 424 * scale,
       h: 650 * scale,
       rTop: 30 * scale,
-      rBottom: 20 * scale
+      // Bas du cadre sans arrondi : la photo couvre aussi les deux coins inférieurs.
+      rBottom: 0
     };
   }
 
