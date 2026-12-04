@@ -111,7 +111,7 @@
     }
     // Même courbe que le masque CSS et le tracé d'export.
     const t = cx / w;
-    const bottom = h * (0.98 - 0.16 * t * (1 - t));
+    const bottom = h * (0.98 - 0.32 * t * (1 - t));
     return cy <= bottom;
   }
 
@@ -171,7 +171,7 @@
     const topRadius = frame.rTop * scale;
     const bottomRadius = frame.rBottom * scale;
     photoSlot.style.borderRadius = topRadius + "px " + topRadius + "px 0 0";
-    photoSlot.style.clipPath = "polygon(0 0, 100% 0, 100% 98%, 80% 94%, 50% 90%, 20% 94%, 0 98%)";
+    photoSlot.style.clipPath = "polygon(0 0, 100% 0, 100% 98%, 75% 92%, 50% 90%, 25% 92%, 0 98%)";
     if (state.photoReady) applyTransform();
   }
 
