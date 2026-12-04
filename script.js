@@ -131,47 +131,32 @@
       w: 416 * scale,
       h: 642 * scale,
       rTop: 28 * scale,
-      rBottom: 0
+      // Les deux angles inférieurs sont arrondis comme sur la découpe du badge.
+      // Cette valeur est partagée par le DOM, le trou du visuel et le canvas exporté.
+      rBottom: 28 * scale
     };
   }
 
   function punchHole(imageData, width, height, area) {
     const data = imageData.data;
-    const pad = 2;
-    const x0 = Math.max(0, Math.floor(area.x) - pad);
-    const y0 = Math.max(0, Math.floor(area.y) - pad);
-    const x1 = Math.min(width - 1, Math.ceil(area.x + area.w) + pad);
-    const y1 = Math.min(height - 1, Math.ceil(area.y + area.h) + pad);
+    const x0 = Math.max(0, Math.floor(area.x));
+    const y0 = Math.max(0, Math.floor(area.y));
+    const x1 = Math.min(width - 1, Math.ceil(area.x + area.w));
+    const y1 = Math.min(height - 1, Math.ceil(area.y + area.h));
 
+    // La zone réservée est entièrement évidée, sans dépendre de la nuance
+    // du blanc ou de ses pixels anti-crénelés. Le même tracé roundRect()
+    // sert ensuite à découper la photo dans le DOM et dans le canvas exporté.
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        if (!insideRound(x + 0.5, y + 0.5, area.x, area.y, area.w, area.h, area.rTop, area.rBottom)) continue;
-        const i = (y * width + x) * 4;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const max = Math.max(r, g, b);
-        const min = Math.min(r, g, b);
-        const paleEdge = min > 145 && max > 230 && max - min < 120;
-        if ((max - min < 60 && min > 198) || paleEdge) data[i + 3] = 0;
-      }
-    }
+        if (!insideRound(
+          x + 0.5, y + 0.5,
+          area.x, area.y, area.w, area.h,
+          area.rTop, area.rBottom
+        )) continue;
 
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
         const i = (y * width + x) * 4;
-        if (data[i + 3] === 0) continue;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const max = Math.max(r, g, b);
-        const min = Math.min(r, g, b);
-        if (max - min > 70 || min < 190) continue;
-        const left = x > 0 && data[(y * width + (x - 1)) * 4 + 3] === 0;
-        const right = x < width - 1 && data[(y * width + (x + 1)) * 4 + 3] === 0;
-        const up = y > 0 && data[((y - 1) * width + x) * 4 + 3] === 0;
-        const down = y < height - 1 && data[((y + 1) * width + x) * 4 + 3] === 0;
-        if (left || right || up || down) data[i + 3] = 0;
+        data[i + 3] = 0;
       }
     }
   }
