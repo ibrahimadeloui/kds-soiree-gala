@@ -178,14 +178,22 @@
           if (py < minY) minY = py;
           if (py > maxY) maxY = py;
 
-          const neighbors = [index - 1, index + 1, index - width, index + width];
-          for (let n = 0; n < 4; n++) {
-            const next = neighbors[n];
-            const nx = next % width;
-            const ny = Math.floor(next / width);
-            if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1 || visited[next]) continue;
-            visited[next] = 1;
-            if (isWhite(next)) queue[tail++] = next;
+          let next;
+          if (px > x0) {
+            next = index - 1;
+            if (!visited[next]) { visited[next] = 1; if (isWhite(next)) queue[tail++] = next; }
+          }
+          if (px + 1 < x1) {
+            next = index + 1;
+            if (!visited[next]) { visited[next] = 1; if (isWhite(next)) queue[tail++] = next; }
+          }
+          if (py > y0) {
+            next = index - width;
+            if (!visited[next]) { visited[next] = 1; if (isWhite(next)) queue[tail++] = next; }
+          }
+          if (py + 1 < y1) {
+            next = index + width;
+            if (!visited[next]) { visited[next] = 1; if (isWhite(next)) queue[tail++] = next; }
           }
         }
 
