@@ -34,6 +34,7 @@
 
   let frame = null;
   let prepared = false;
+  let photoMaskCanvas = null;
   const pointers = new Map();
   let dragOrigin = null;
   let pinchOrigin = null;
@@ -68,7 +69,7 @@
   }
 
   // Débordement volontaire : le masque arrondi coupe la photo, jamais l'inverse.
-  const COVER_BLEED = 1.06;
+  const COVER_BLEED = 1;
 
   function coverSize(iw, ih, sw, sh) {
     if (!iw || !ih || !sw || !sh) return { w: sw * COVER_BLEED, h: sh * COVER_BLEED };
@@ -137,27 +138,103 @@
     };
   }
 
-  function punchHole(imageData, width, height, area) {
-    const data = imageData.data;
-    const x0 = Math.max(0, Math.floor(area.x));
-    const y0 = Math.max(0, Math.floor(area.y));
-    const x1 = Math.min(width - 1, Math.ceil(area.x + area.w));
-    const y1 = Math.min(height - 1, Math.ceil(area.y + area.h));
+  // Détecte directement la vraie zone blanche du visuel (pas une boîte estimée).
+  // Le composant blanc le plus grand dans la moitié gauche correspond au portrait.
+  function detectPhotoArea(imageData, width, height) {
+    const pixels = imageData.data;
+    const x0 = Math.floor(width * 0.12);
+    const x1 = Math.floor(width * 0.62);
+    const y0 = Math.floor(height * 0.20);
+    const y1 = Math.floor(height * 0.94);
+    const roiWidth = x1 - x0;
+    const roiHeight = y1 - y0;
+    const visited = new Uint8Array(width * height);
+    const queue = new Int32Array(roiWidth * roiHeight);
+    let best = null;
 
-    // La zone réservée est entièrement évidée, sans dépendre de la nuance
-    // du blanc ou de ses pixels anti-crénelés. Le même tracé roundRect()
-    // sert ensuite à découper la photo dans le DOM et dans le canvas exporté.
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        if (!insideRound(
-          x + 0.5, y + 0.5,
-          area.x, area.y, area.w, area.h,
-          area.rTop, area.rBottom
-        )) continue;
+    function isWhite(index) {
+      const p = index * 4;
+      const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
+      return r >= 190 && g >= 190 && b >= 190 &&
+        Math.max(r, g, b) - Math.min(r, g, b) <= 55;
+    }
 
-        const i = (y * width + x) * 4;
-        data[i + 3] = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const seed = y * width + x;
+        if (visited[seed] || !isWhite(seed)) continue;
+
+        let head = 0, tail = 0;
+        let minX = x, maxX = x, minY = y, maxY = y;
+        visited[seed] = 1;
+        queue[tail++] = seed;
+
+        while (head < tail) {
+          const index = queue[head++];
+          const px = index % width;
+          const py = Math.floor(index / width);
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+
+          const neighbors = [index - 1, index + 1, index - width, index + width];
+          for (let n = 0; n < 4; n++) {
+            const next = neighbors[n];
+            const nx = next % width;
+            const ny = Math.floor(next / width);
+            if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1 || visited[next]) continue;
+            visited[next] = 1;
+            if (isWhite(next)) queue[tail++] = next;
+          }
+        }
+
+        if (!best || tail > best.count) {
+          best = {
+            count: tail,
+            pixels: queue.slice(0, tail),
+            x: minX,
+            y: minY,
+            w: maxX - minX + 1,
+            h: maxY - minY + 1
+          };
+        }
       }
+    }
+
+    if (!best || best.count < width * height * 0.015) return null;
+
+    const mask = new Uint8Array(width * height);
+    const localCanvas = document.createElement("canvas");
+    localCanvas.width = best.w;
+    localCanvas.height = best.h;
+    const localCtx = localCanvas.getContext("2d");
+    const localImage = localCtx.createImageData(best.w, best.h);
+
+    for (let i = 0; i < best.pixels.length; i++) {
+      const index = best.pixels[i];
+      mask[index] = 1;
+      const px = index % width - best.x;
+      const py = Math.floor(index / width) - best.y;
+      const offset = (py * best.w + px) * 4;
+      localImage.data[offset] = 255;
+      localImage.data[offset + 1] = 255;
+      localImage.data[offset + 2] = 255;
+      localImage.data[offset + 3] = 255;
+    }
+    localCtx.putImageData(localImage, 0, 0);
+
+    return {
+      frame: { x: best.x, y: best.y, w: best.w, h: best.h, rTop: 0, rBottom: 0 },
+      mask,
+      canvas: localCanvas
+    };
+  }
+
+  function punchPhotoArea(imageData, mask) {
+    const data = imageData.data;
+    for (let i = 0; i < mask.length; i++) {
+      if (mask[i]) data[i * 4 + 3] = 0;
     }
   }
 
@@ -181,14 +258,24 @@
     photoSlot.style.top = frame.y * scale + "px";
     photoSlot.style.width = frame.w * scale + "px";
     photoSlot.style.height = frame.h * scale + "px";
-    const topRadius = frame.rTop * scale;
-    const bottomRadius = frame.rBottom * scale;
-    const radius = topRadius + "px " + topRadius + "px " + bottomRadius + "px " + bottomRadius + "px";
-    photoSlot.style.borderRadius = radius;
-    // Le même masque géométrique est appliqué à l'aperçu et à l'export.
+    // Le masque PNG provient des pixels réels de la zone blanche du badge.
+    // Il est appliqué à l'aperçu comme au fichier exporté : aucun débordement.
+    photoSlot.style.borderRadius = "0";
     photoSlot.style.overflow = "hidden";
-    photoSlot.style.clipPath = "inset(0 round " + radius + ")";
+    photoSlot.style.clipPath = "none";
     photoSlot.style.contain = "paint";
+    if (photoMaskCanvas) {
+      const maskUrl = photoMaskCanvas.toDataURL("image/png");
+      photoSlot.style.maskImage = "url('" + maskUrl + "')";
+      photoSlot.style.maskSize = "100% 100%";
+      photoSlot.style.maskRepeat = "no-repeat";
+      photoSlot.style.webkitMaskImage = "url('" + maskUrl + "')";
+      photoSlot.style.webkitMaskSize = "100% 100%";
+      photoSlot.style.webkitMaskRepeat = "no-repeat";
+    } else {
+      photoSlot.style.maskImage = "none";
+      photoSlot.style.webkitMaskImage = "none";
+    }
     if (state.photoReady) applyTransform();
   }
 
@@ -202,8 +289,16 @@
     const ctx = overlayCanvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(posterBase, 0, 0);
     const imageData = ctx.getImageData(0, 0, width, height);
-    frame = calibratedFrame(width, height);
-    punchHole(imageData, width, height, frame);
+    const detected = detectPhotoArea(imageData, width, height);
+    if (detected) {
+      frame = detected.frame;
+      photoMaskCanvas = detected.canvas;
+      punchPhotoArea(imageData, detected.mask);
+    } else {
+      // Secours uniquement si le visuel ne contient pas de zone blanche détectable.
+      frame = calibratedFrame(width, height);
+      photoMaskCanvas = null;
+    }
     ctx.putImageData(imageData, 0, 0);
     placeGlows();
     layoutSlot();
@@ -473,25 +568,34 @@
     const frTop = frame.rTop * exportScale;
     const frBottom = frame.rBottom * exportScale;
 
-    // Photo d'abord, découpée exactement dans la forme du cadre.
-    // Le calque du badge est ensuite posé au-dessus, comme dans l'aperçu :
-    // bordure, couronne, bannière et textes restent toujours visibles.
-    ctx.save();
-    roundRect(ctx, fx, fy, fw, fh, frTop, frBottom);
-    ctx.clip();
+    // La photo est dessinée sur un calque séparé puis masquée avec les pixels
+    // exacts détectés dans la zone blanche du visuel.
+    const photoLayer = document.createElement("canvas");
+    photoLayer.width = out.width;
+    photoLayer.height = out.height;
+    const photoCtx = photoLayer.getContext("2d");
+    photoCtx.imageSmoothingEnabled = true;
+    photoCtx.imageSmoothingQuality = "high";
     const geometry = photoGeometry(
       userPhoto.naturalWidth, userPhoto.naturalHeight,
       fw, fh, state.rot, state.scale
     );
     const dx = state.panX * fw;
     const dy = state.panY * fh;
-    ctx.translate(fx + fw / 2 + dx, fy + fh / 2 + dy);
-    ctx.rotate((state.rot * Math.PI) / 180);
-    ctx.drawImage(userPhoto, -geometry.w / 2, -geometry.h / 2, geometry.w, geometry.h);
-    ctx.restore();
+    photoCtx.save();
+    photoCtx.translate(fx + fw / 2 + dx, fy + fh / 2 + dy);
+    photoCtx.rotate((state.rot * Math.PI) / 180);
+    photoCtx.drawImage(userPhoto, -geometry.w / 2, -geometry.h / 2, geometry.w, geometry.h);
+    photoCtx.restore();
 
-    // overlayCanvas contient le visuel complet avec une transparence limitée
-    // à l'intérieur de la zone photo : même empilement que le DOM.
+    if (photoMaskCanvas) {
+      photoCtx.globalCompositeOperation = "destination-in";
+      photoCtx.drawImage(photoMaskCanvas, fx, fy, fw, fh);
+      photoCtx.globalCompositeOperation = "source-over";
+    }
+    ctx.drawImage(photoLayer, 0, 0);
+
+    // Le visuel original repasse au-dessus : cadre, couronne, ruban et textes intacts.
     ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
     return out;
   }
