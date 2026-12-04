@@ -119,24 +119,17 @@
   }
 
   function calibratedFrame(width, height) {
-    // Zone photo légèrement élargie pour supprimer les liserés blancs,
-    // notamment en bas et dans les coins, sur l'aperçu comme à l'export.
+    // Revenir aux dimensions du cadre photo du design d'origine.
+    // Seul le bas est ouvert (sans arrondi) pour que la photo atteigne
+    // les deux coins inférieurs, sans agrandir la découpe sur le badge.
     const scale = width / 1536;
     return {
-      // La zone est élargie horizontalement autour du même centre :
-      // cela fait déborder la photo jusque dans les deux coins inférieurs
-      // sans déplacer le cadre ni le ruban « J'y serai ».
-      x: 304 * scale,
-      y: 580 * scale,
-      w: 438 * scale,
-      // Prolonger la photo sous la limite actuelle : les deux extrémités
-      // inférieures du cadre restent visibles de part et d'autre du ruban.
-      // Le ruban de l'affiche (overlay z-index 3) masque la partie centrale.
-      h: 700 * scale,
-      rTop: 30 * scale,
-      // Courbure inférieure resserrée pour épouser les coins intérieurs
-      // et remplir les petits triangles blancs à gauche et à droite.
-      rBottom: 18 * scale
+      x: 315 * scale,
+      y: 584 * scale,
+      w: 416 * scale,
+      h: 642 * scale,
+      rTop: 28 * scale,
+      rBottom: 0
     };
   }
 
