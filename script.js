@@ -171,7 +171,16 @@
     const topRadius = frame.rTop * scale;
     const bottomRadius = frame.rBottom * scale;
     photoSlot.style.borderRadius = topRadius + "px " + topRadius + "px 0 0";
-    photoSlot.style.clipPath = "polygon(0 0, 100% 0, 100% 98%, 75% 92%, 50% 90%, 25% 92%, 0 98%)";
+    // Reproduire précisément la courbe du masque Canvas (photoAperturePath).
+    // Des points rapprochés évitent les écarts d'anticrénelage sur les côtés,
+    // notamment la fine bande claire verticale à droite.
+    const bottomCurve = Array.from({ length: 33 }, (_, i) => {
+      const t = 1 - i / 32;
+      const y = 98 - 32 * t * (1 - t);
+      return (t * 100).toFixed(3) + "% " + y.toFixed(3) + "%";
+    });
+    photoSlot.style.clipPath =
+      "polygon(0 0, 100% 0, 100% 98%, " + bottomCurve.join(", ") + ", 0 98%)";
     if (state.photoReady) applyTransform();
   }
 
